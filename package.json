@@ -10,8 +10,10 @@
     "build:judge": "node scripts/build-judge.mjs",
     "ranking:smoke": "node scripts/ranking-smoke.mjs",
     "city:smoke": "node scripts/city-smoke.mjs",
+    "portal:smoke": "node scripts/portal-smoke.mjs",
     "check:vercel-build": "node scripts/check-vercel-build.mjs",
     "build": "npm run build:judge && tsc --noEmit && vite build",
+    "build:crazygames": "PORTAL=crazygames vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "typecheck": "tsc --noEmit"

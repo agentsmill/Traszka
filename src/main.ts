@@ -17,7 +17,7 @@ import { loadMeta, needsStartScreen, saveMeta } from '@/game/meta';
 import { pendingFinished, storedRankedBlock } from '@/game/rankedRun';
 import { clearSeedFromUrl, createSceneHost, startTestScene, writeSeedToUrl } from '@/game/scene';
 import { initialStartForm, type StartChoice } from '@/game/start';
-import { play, buzz, setSound, setVibration } from '@/ui/sfx';
+import { play, buzz, setMuted, setSound, setVibration } from '@/ui/sfx';
 import { confetti } from '@/ui/fx';
 import { emptyStepOut } from '@/sim/firm/firm';
 import { renderUi } from '@/ui/App';
@@ -32,6 +32,8 @@ import { FrameMeter } from '@/ui/perfMeter';
 import * as ui from '@/ui/state';
 import { initLang } from '@/i18n';
 import { tourActive } from '@/ui/tutorial/tour';
+import { PORTAL_BUILD, bootPortal, createAdBreaks, createGameplayTracker } from '@/platform';
+import { effect } from '@preact/signals';
 
 /**
  * Moduł benchmarku (`?bench=1`). Ładowany dynamicznie tylko dla tego trybu: zwykła gra nie pobiera maszyny stanów pomiaru.
@@ -47,6 +49,27 @@ interface StartEntry { choice: StartChoice; factory: Promise<CharacterFactory>; 
 
 /** Klient rankingu: ekran startowy pyta go o seed tygodnia (po kliknięciu chipa), okno końca sezonu wysyła nim wynik. Nic nie wysyła samo z siebie. */
 const rankingClient = createRankingClient();
+
+/**
+ * Portal z grami, na którym stoi ta kopia (`src/platform`): własna strona nie ma żadnego (`nonePortal`), build portalowy czeka tu na SDK
+ * i odbiera zapis gracza z modułu danych portalu, zanim cokolwiek przeczyta `localStorage`. Reklamy mogą zgasnąć w trakcie gry (blokada
+ * reklam, etap bez reklam): wtedy z okien znikają przyciski „szkolenia”. Wyciszenie z portalu i z reklamy nie rusza ustawienia gracza.
+ */
+let portalMuted = false;
+let adMuted = false;
+const syncMuted = (): void => setMuted(portalMuted || adMuted);
+const portal = await bootPortal({
+  build: PORTAL_BUILD, dev: import.meta.env.DEV, params: new URLSearchParams(location.search), scope: window,
+  storage: (() => { try { return { local: localStorage, proto: Storage.prototype }; } catch { return null; } })(),
+  onAdsChange: (ads) => { ui.portal.value = { ...ui.portal.value, ads }; },
+  onMute: (muted) => { portalMuted = muted; syncMuted(); },
+  warn: (message) => console.warn(message),
+});
+ui.portal.value = { ads: portal.ads, online: portal.online };
+/** Portal słyszy o wczytywaniu od tej chwili do pierwszego sklepu w scenie, a potem o tym, czy gracz właśnie gra (zob. pętla klatek). */
+const gameplay = createGameplayTracker(portal);
+/** Zdanie do paneli rankingu: w kopii bez własnego serwera nie ma ani paneli, ani chipa „Seed tygodnia”. */
+const weekSeed = portal.online ? weekSeedOf(rankingClient) : undefined;
 
 /**
  * Gra `?seed=<seed>` (bez seeda: ostatnio grany sklep z zapisu albo losowy; przy pierwszym wejściu ten seed wypełnia pole na
@@ -103,6 +126,17 @@ function startGame(
   if (meta !== loaded) saveMeta(meta);
   const zoom = Number(params.get('zoom'));
   const overlay = benchMode ? null : createWorldOverlay(document.body);
+  /** Sesja gry do warunków przerwy reklamowej: powłoka powstaje niżej, a przerwa pyta o nią dopiero w trakcie gry. */
+  let shellRef: { readonly session: { econ: { gameOver?: unknown } } | null } | null = null;
+  // Przerwy reklamowe (portal z reklamami): w naturalnej pauzie gry i nigdy pod oknem, w samouczku ani po końcu gry. Na czas przerwy gra
+  // stoi jak pod oknem (`ui.adBreak` liczy się w `isWindowOpen`), a dźwięk cichnie, gdy reklama naprawdę ruszy.
+  const adBreaks = createAdBreaks({
+    portal,
+    now: () => performance.now(),
+    setBreak: (kind) => { ui.adBreak.value = kind; },
+    mute: (on) => { adMuted = on; syncMuted(); },
+    blocked: () => benchMode || ui.isWindowOpen() || tourActive() || !shellRef?.session || !!shellRef.session.econ.gameOver,
+  });
   const scene = createSceneHost({
     ctx, benchCrowd: benchKit?.BENCH_CROWD, overlay, zoomPinned: zoom > 0,
     cashierLook: meta.player?.look ?? DEFAULT_CASHIER_LOOK,   // wygląd kasjera za ladą: jedno miejsce, z którego idzie do każdego sklepu
@@ -116,13 +150,29 @@ function startGame(
   // i czy świat z niego stanął. Benchmark nie ma sesji.
   const shell = createShell({
     meta, benchMode, scene, writeSeedToUrl, clearSeedFromUrl, randomSeed, characterFactory,
-    weekSeed: weekSeedOf(rankingClient),
+    weekSeed,
     effects: {
       play, buzz, setSound, setVibration, notice: postNotice,
-      confetti: (fx, fy, count) => confetti(fx === undefined ? undefined : window.innerWidth * fx, fy === undefined ? undefined : window.innerHeight * fy, count),
+      confetti: (fx, fy, count) => {
+        confetti(fx === undefined ? undefined : window.innerWidth * fx, fy === undefined ? undefined : window.innerHeight * fy, count);
+        if (fx === undefined) portal.happytime();   // konfetti ze środka ekranu to duże chwile (awans, nagroda), nie każdy odebrany cel
+      },
       floater: (x, y, text, kind) => overlay?.floater(x, y, text, kind),
+      dayClosed: () => { void adBreaks.naturalBreak(); },
+      ...(portal.ads ? { rewardedAd: () => adBreaks.rewarded() } : {}),
     },
   });
+  shellRef = shell;
+  if (!benchMode) {
+    // Zamknięcie wyciągu miesięcznego (jednego sklepu albo sieci) to druga naturalna przerwa. Koniec gry i koniec sezonu zostają pod
+    // swoim oknem (`blocked`), a po reklamie z nagrodą przerwy nie ma, bo obie liczą ten sam odstęp.
+    let reportOpen = false;
+    effect(() => {
+      const open = !!ui.report.value || !!ui.networkReport.value;
+      if (reportOpen && !open) queueMicrotask(() => { void adBreaks.naturalBreak(); });   // po zdjęciu okna, żeby `blocked` widział już stan po nim
+      reportOpen = open;
+    });
+  }
 
   // Ekran Miasta: zakładka zapala mapę, pinezki i stuknięcie w lokal (przełączenie własnego sklepu, wybór wolnego); benchmark go nie ma
   const cityScreen = benchMode ? null : browserCityScreen(ctx, scene, shell.game, document.body);
@@ -233,6 +283,10 @@ function startGame(
     const { loaded } = scene;
     const modal = isModalOpen(session);
     const held = isSceneHeld(session, modal);   // okno albo karta decyzji: ekonomia stoi, więc i scena (tłum, ludzie, dymki)
+    if (loaded) gameplay.loaded();
+    // „Gracz gra”: jest sklep, czas płynie i nic go nie zasłania. Schowana karta przeglądarki nie zmienia odpowiedzi (portal nie chce
+    // zdarzeń przy zmianie fokusu), a pętla klatek i tak wtedy stoi.
+    gameplay.update(!!session && !!loaded && !held && loaded.world.speed > 0);
     if (session && loaded) {
       const out = emptyStepOut();
       advanceSession(session, realDt, loaded.world.speed, modal, out);
@@ -263,12 +317,14 @@ function startGame(
   // `cityStats()` (smoke i bramka makiety): stan sceny miasta z licznikami rysowania, auto i cieni (spread uchwytu zamroziłby jego gettery, więc dopisek)
   const debugHandle = debugHandleOf({ ctx, shell, scene });
   Object.defineProperty(debugHandle, 'cityStats', { value: (): ReturnType<typeof scene.cityStats> => scene.cityStats(), enumerable: true });
+  Object.defineProperty(debugHandle, 'portal', { value: portal, enumerable: true });   // portal z grami tej kopii (atrapa ma `log` zdarzeń): czyta go `scripts/portal-smoke.mjs`
   installDebugHandle(window, debugHandle, debugHandleEnabled(import.meta.env.DEV, params));
 
   if (!benchMode) {
     // Panele rankingu i kodu odzyskiwania (🏆 w HUD-zie i ⚙): modele z powłoki gry i z tego samego klienta co ekran startowy i okno końca sezonu.
     // Usługi same przygotowują model przy każdym otwarciu panelu (słuchają `ui.panel`); nic nie jedzie do serwera, dopóki gracz go nie otworzy.
-    const services = createRankingServices({ shell, client: rankingClient });
+    // kopia gry na portalu nie ma własnego serwera: bez paneli („🏆” i przyciski w ⚙ znikają razem z nimi)
+    const services = portal.online ? createRankingServices({ shell, client: rankingClient }) : null;
     renderUi(root, controls, shell.game, finishModel, services);   // sterowanie działa od tej chwili; benchmark zostaje z samą nakładką wyników
   }
 }
@@ -288,7 +344,7 @@ async function startScreen(seed: string): Promise<StartEntry | null> {
     ui.start.value = {
       mode: 'first', form: initialStartForm(meta, seed), factory,
       onStart: (choice, opts) => resolve({ choice, replace: opts?.replace === true }),
-      weekSeed: weekSeedOf(rankingClient),
+      weekSeed,
       // powłoki jeszcze nie ma, więc pytanie o porzucenie biegu opiera się na tym, co leży w przeglądarce (szuflada, zapis biegu)
       rankedBlock: storedRankedBlock,
     };
@@ -297,8 +353,8 @@ async function startScreen(seed: string): Promise<StartEntry | null> {
 }
 
 const params = new URLSearchParams(location.search);
-// język przed pierwszym rysowaniem nakładki: zapamiętany wybór gracza albo język przeglądarki (pl* → polski, reszta → angielski)
-initLang();
+// język przed pierwszym rysowaniem nakładki: zapamiętany wybór gracza, potem język z portalu, a bez nich język przeglądarki (pl* → polski, reszta → angielski)
+initLang(portal.lang);
 const canvas = document.getElementById('scene') as HTMLCanvasElement;
 const uiRoot = document.getElementById('ui') as HTMLElement;
 

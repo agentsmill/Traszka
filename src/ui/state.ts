@@ -15,6 +15,7 @@ import type { StoreInfo } from '@/sim/economy/storeInfo';
 import type { FirmCommand, FirmCommandResult } from '@/sim/firm/commands';
 import type { FirmPreview } from '@/sim/firm/preview';
 import type { FirmState, NetworkSummary } from '@/sim/firm/types';
+import type { RewardOutcome } from '@/platform/portal';
 import { readMs } from '@/sim/economy/tycoon/notices';
 import type { RankingTab } from './ranking/client';
 import { loadTutorial } from './tutorial/memory';
@@ -353,6 +354,20 @@ export interface RankedStartRequest { seed: string; reason: 'unsent' | 'active' 
 export const confirmRankedStart: Signal<RankedStartRequest | null> = signal<RankedStartRequest | null>(null);
 
 /**
+ * Portal z grami (`src/platform`): co z niego widzi interfejs. `ads`: portal ma reklamy z nagrodą, więc okna pokazują przycisk „obejrzyj
+ * szkolenie”; `online`: gra rozmawia z własnym serwerem (ranking, Galeria sław, kod odzyskiwania), a bez tego ich przyciski znikają.
+ * Domyślnie własna strona gry: bez reklam, z serwerem.
+ */
+export interface PortalView { ads: boolean; online: boolean }
+export const portal: Signal<PortalView> = signal<PortalView>({ ads: false, online: true });
+
+/**
+ * Trwa przerwa reklamowa (`midgame`: przerwa w naturalnej pauzie gry, `rewarded`: reklama z nagrodą na życzenie gracza) albo żadna.
+ * Działa jak okno: gra i scena stoją (`isWindowOpen`), a nad wszystkim leży zasłona „Komunikat Centrali”. Ustawia to tylko `adBreaks`.
+ */
+export const adBreak: Signal<'midgame' | 'rewarded' | null> = signal<'midgame' | 'rewarded' | null>(null);
+
+/**
  * Gra widziana z interfejsu. Polecenia gracza (stuknięcie, zakup, remont, paczka…) to jedno `dispatch(Command)`: powłoka gry (`createShell` w game/actions.ts)
  * przepuszcza je przez `dispatchCommand` (dziennik, `applyCommand`, dźwięk, zapis, odświeżenie), a wynik wraca tutaj.
  * Reszta to czynności spoza symulacji: powitanie, sieć sklepów, ustawienia, nowy sklep.
@@ -367,6 +382,12 @@ export interface GameActions {
   firm(cmd: FirmCommand): FirmCommandResult;
   /** Odbiera nagrodę za nieobecność i premię dzienną z okna powitalnego (nie jest poleceniem: stan zmienia się poza dziennikiem). */
   claimWelcome(): void;
+  /**
+   * „Szkolenie Centrali”: reklama z nagrodą, po której nagroda z okna powitalnego jest podwójna (`granted`: odebrana, okno zamknięte).
+   * Reklama przerwana albo niedostępna niczego nie odbiera: okno zostaje i mówi, dlaczego podwojenia nie ma, a zwykły odbiór działa
+   * dalej. Bez reklam na portalu od razu `unavailable`.
+   */
+  claimWelcomeDoubled(): Promise<RewardOutcome>;
   setSound(on: boolean): void;
   setVibration(on: boolean): void;
   /** Zaczyna od nowa w tym samym sklepie (kasuje zapis). W biegu rankingowym odmawia z komunikatem: bieg porzuca się osobno (`abandonRanked`). */
@@ -398,5 +419,5 @@ export interface GameActions {
  */
 export const isWindowOpen = (): boolean =>
   !!report.value || !!networkReport.value || !!remanent.value || story.value.length > 0 || !!start.value || !!welcome.value || howTo.value || tutorialOffer.value
-  || !!monthPreview.value || !!finish.value || !!panel.value || !!fameOffer.value;
+  || !!monthPreview.value || !!finish.value || !!panel.value || !!fameOffer.value || !!adBreak.value;
 

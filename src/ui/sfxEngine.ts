@@ -24,6 +24,11 @@ export interface SfxEnv {
 export interface SfxPlayer {
   setSound(on: boolean): void;
   setVibration(on: boolean): void;
+  /**
+   * Chwilowa cisza narzucona z zewnątrz (reklama na portalu, ustawienie „wycisz” portalu): niezależna od ustawienia gracza, więc po
+   * zdjęciu dźwięk wraca tam, gdzie gracz go zostawił. Wycisza też dźwięki, które już grają (kontekst audio staje).
+   */
+  setMuted(on: boolean): void;
   play(kind: Sfx): void;
   buzz(pattern: number | number[]): void;
   /** Dla testów: kończy się, gdy skończy się wczytywanie próbek (udane albo nie); nigdy nie jest odrzucona. */
@@ -44,6 +49,7 @@ const reason = (err: unknown): string => (err instanceof Error ? err.message : S
 export function createSfx(env: SfxEnv): SfxPlayer {
   let ctx: AudioContext | null = null;
   let enabled = true;
+  let muted = false;
   let vibrate = true;
   let lastTap = 0;
   let warned = false;
@@ -91,7 +97,7 @@ export function createSfx(env: SfxEnv): SfxPlayer {
   }
 
   function audio(): AudioContext | null {
-    if (!enabled) return null;
+    if (!enabled || muted) return null;
     try {
       if (!ctx) {
         ctx = env.createContext();
@@ -147,6 +153,13 @@ export function createSfx(env: SfxEnv): SfxPlayer {
   return {
     setSound(on) { enabled = on; },
     setVibration(on) { vibrate = on; },
+    setMuted(on) {
+      muted = on;
+      try {
+        // grające próbki milkną razem z kontekstem; po zdjęciu ciszy kontekst budzi pierwszy dźwięk (`audio`), tu budzimy go od razu
+        if (ctx) void Promise.resolve(on ? ctx.suspend() : ctx.resume()).catch(() => { /* kontekst zamknięty */ });
+      } catch { /* brak Web Audio */ }
+    },
     play,
     buzz(pattern) {
       if (!vibrate) return;

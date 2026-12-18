@@ -58,15 +58,16 @@ afterEach(() => {
 });
 
 describe('sfx.ts', () => {
-  it('eksportuje to samo API co dawniej: play, buzz, setSound, setVibration', async () => {
+  it('eksportuje to samo API co dawniej (play, buzz, setSound, setVibration) i chwilową ciszę na czas reklamy (setMuted)', async () => {
     const sfx = await import('./sfx');
-    expect(Object.keys(sfx).sort()).toEqual(['buzz', 'play', 'setSound', 'setVibration']);
+    expect(Object.keys(sfx).sort()).toEqual(['buzz', 'play', 'setMuted', 'setSound', 'setVibration']);
     for (const fn of Object.values(sfx)) expect(typeof fn).toBe('function');
   });
 
   it('w node (bez Web Audio i bez wibracji) żadne wywołanie nie rzuca', async () => {
-    const { play, buzz, setSound, setVibration } = await import('./sfx');
+    const { play, buzz, setMuted, setSound, setVibration } = await import('./sfx');
     for (const kind of SFX_KINDS) expect(() => play(kind), kind).not.toThrow();
+    expect(() => { setMuted(true); play('tap'); setMuted(false); }).not.toThrow();
     expect(() => buzz(8)).not.toThrow();
     expect(() => buzz([15, 30, 15])).not.toThrow();
     expect(() => { setSound(false); play('tap'); setSound(true); setVibration(false); buzz(8); setVibration(true); }).not.toThrow();

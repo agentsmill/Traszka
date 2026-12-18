@@ -10,7 +10,7 @@ import type { OutfitFile } from '@/render/characters/modularPack';
 import { lang, t, tr } from '@/i18n';
 import { DISCLAIMER } from '../game/overlays';
 import { LanguageSwitch } from '../LanguageSwitch';
-import { confirmRankedStart, start, type StartRequest } from '../state';
+import { confirmRankedStart, portal, start, type StartRequest } from '../state';
 import '../ranking/ranking.css';
 import { createLauncher, type Launcher } from './launch';
 import { createStartPreview, type StartPreview } from './preview';
@@ -330,7 +330,8 @@ export function StartScreen({ request }: { request: StartRequest }) {
               )}
             </div>
             <div class="tt-start-more">
-              {question === null && (
+              {/* bez własnego serwera (kopia gry na portalu) biegu rankingowego nie byłoby dokąd wysłać */}
+              {question === null && portal.value.online && (
                 <>
                   <button type="button" class={`tt-btn big tt-ranked-go${busyKind === 'ranked' ? ' is-working' : ''}`} aria-describedby="tt-ranked-note"
                     disabled={busy} onClick={() => begin(true)}>

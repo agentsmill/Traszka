@@ -1,6 +1,7 @@
 import { render } from 'preact';
 import { PALETTE } from '@/render/style';
 import { BenchOverlay } from './BenchOverlay';
+import { AdBreakCurtain } from './game/adBreak';
 import { CardDesk } from './game/cards';
 import { Hud } from './game/Hud';
 import { MonthPreviewModal } from './game/monthPreview';
@@ -39,6 +40,7 @@ const brandVars = {
  * warstwy: karta decyzji leży nad panelami, a pod raportem miesiąca (też sieci), protokołem remanentu, „Jak grać”, powitaniem i ustawieniami. Panele rankingu i kodu
  * odzyskiwania (`PanelHost`, otwierane z HUD-u i ⚙) leżą nad kartą decyzji i wpisami „OK”, pod ustawieniami i oknem końca sezonu.
  * Okno końca sezonu rankingowego leży nad wszystkimi: karta decyzji na minutę końca sezonu trzyma grę i nie może go zasłonić.
+ * Zasłona przerwy reklamowej (`AdBreakCurtain`, tylko na portalu z reklamami) leży nad całą grą i na czas reklamy blokuje stuknięcia.
  * `services`: modele paneli rankingu (null w benchmarku i bez powłoki gry: przyciski „🏆” i paneli wtedy nie ma).
  */
 export function App(
@@ -74,6 +76,7 @@ export function App(
           <Settings controls={controls} game={game} panels={!!services} />
           <FinishHost game={game} model={finishModel} />
           <TutorialHost controls={controls} />
+          <AdBreakCurtain />
         </>
       )}
       {controls && <PerfOverlay />}

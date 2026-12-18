@@ -15,7 +15,7 @@ import type { FirmState } from '@/sim/firm/types';
 import { RANKED_BANKRUPT_TEXT, RANKED_DAYS, loadRanked, rankedDayOf, storedRankedBlock } from '@/game/rankedRun';
 import {
   celebration, closeNetworkReport, dismissStory, ephemeral, econ, firm, howTo, metaView, networkReport, openHowTo, openPanel, openRanking, preset, ranked, report, selection,
-  seed, showPerf, showSettings, story, tab, toasts, unsent, welcome, closeRemanent, remanent, type Controls, type GameActions, type RankedView, type RemanentView,
+  seed, showPerf, showSettings, story, tab, toasts, unsent, welcome, closeRemanent, remanent, portal, type Controls, type GameActions, type RankedView, type RemanentView,
 } from '../state';
 import { int, people, percentOf, signedZl, zl } from './format';
 import { Bar, PalletItem } from './panels';
@@ -514,8 +514,11 @@ export function Settings({ controls, game, panels = true }: { controls: Controls
         </form>
         <StoreActions ephemeral={ephemeral.value} ranked={!!ranked.value} onNewStore={() => { close(); game.newStore(); }}
           onRestart={() => { if (confirm(tr(RESTART_CONFIRM))) { game.restart(); close(); } }} />
-        <RankingSettings game={game} stored={storedRun.value} confirming={asking} onConfirming={setAsking} onRefresh={refreshStoredRun} close={close}
-          panels={panels} />
+        {/* kopia gry bez własnego serwera (portal) nie ma paneli; sekcja zostaje tylko wtedy, gdy jest w niej bieg do dokończenia albo porzucenia */}
+        {(panels || !!ranked.value || !!storedRun.value || !!unsent.value) && (
+          <RankingSettings game={game} stored={storedRun.value} confirming={asking} onConfirming={setAsking} onRefresh={refreshStoredRun} close={close}
+            panels={panels} />
+        )}
         <h3>{t`Pomoc`}</h3>
         <div class="tt-store-actions">
           <HowToButton />
@@ -574,9 +577,25 @@ export function CelebrationBanner() {
 }
 
 /** „Witaj z powrotem”: zarobek kierownika zmiany pod nieobecność i premia za serię dni (same Ogonki; wiersz gotówki tylko, gdy jest ją za co dać). */
+/**
+ * „Szkolenie Centrali” w oknie powitalnym (reklama z nagrodą na portalu z reklamami): `busy` od kliknięcia do końca reklamy, `note` to
+ * powód, dla którego podwojenia nie było (zdanie pod przyciskami). Sygnał, a nie stan komponentu: okno jest funkcją bez hooków.
+ */
+export const welcomeAd = signal<{ busy: boolean; note: 'skipped' | 'unavailable' | null }>({ busy: false, note: null });
+
+/**
+ * Okno „Witaj z powrotem”: zarobek z nieobecności i premia dzienna. Na portalu z reklamami (`portal.ads`) gracz wybiera między
+ * „szkoleniem” (film reklamowy, potem wszystko z okna podwójnie) a zwykłym odbiorem; oba przyciski wyglądają tak samo, żeby odmowa
+ * nie była schowana (wymóg portalu). Gdy reklamy gasną, zostaje zwykłe „Odbierz!” i zdanie, dlaczego szkolenia nie ma.
+ */
 export function WelcomeModal({ game }: { game: GameActions }) {
   const w = welcome.value;
   if (!w) return null;
+  const ad = welcomeAd.value;
+  const watch = (): void => {
+    welcomeAd.value = { busy: true, note: null };
+    void game.claimWelcomeDoubled().then((outcome) => { welcomeAd.value = { busy: false, note: outcome === 'granted' ? null : outcome }; });
+  };
   return (
     <div class="tt-modal-wrap">
       <div class="tt-modal tt-center" role="dialog" aria-label={t`Witaj z powrotem`}>
@@ -593,7 +612,17 @@ export function WelcomeModal({ game }: { game: GameActions }) {
             <p class="tt-hint">{t`Wróć jutro: premia rośnie do 7. dnia.`}</p>
           </>
         )}
-        <button type="button" class="tt-btn tt-primary big" onClick={() => game.claimWelcome()}>{t`Odbierz!`}</button>
+        {portal.value.ads ? (
+          <div class="tt-reward-choice">
+            <button type="button" class="tt-btn tt-primary big" disabled={ad.busy} onClick={watch}>{t`🎬 Szkolenie Centrali: wszystko ×2`}</button>
+            <button type="button" class="tt-btn tt-primary big" disabled={ad.busy} onClick={() => game.claimWelcome()}>{t`Odbierz bez szkolenia`}</button>
+            <p class="tt-hint">{t`Szkolenie to krótki film reklamowy. Po obejrzeniu do końca Centrala wypłaca wszystko z tego okna podwójnie.`}</p>
+          </div>
+        ) : (
+          <button type="button" class="tt-btn tt-primary big" onClick={() => game.claimWelcome()}>{t`Odbierz!`}</button>
+        )}
+        {ad.note === 'skipped' && <p class="tt-hint warn" role="status">{t`Szkolenie przerwane, więc podwojenia nie ma. Zwykła nagroda czeka.`}</p>}
+        {ad.note === 'unavailable' && <p class="tt-hint warn" role="status">{t`Centrala nie ma teraz szkoleń. Zwykła nagroda czeka.`}</p>}
       </div>
     </div>
   );

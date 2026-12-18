@@ -88,6 +88,16 @@ export const GAME_UI: Dict = {
   'Premia Centrali za {0}. dzień z rzędu:': (n) => `Head Office bonus for day ${n} in a row:`,
   'Wróć jutro: premia rośnie do 7. dnia.': 'Come back tomorrow: the bonus keeps growing until day 7.',
   'Odbierz!': 'Claim!',
+  // overlays.tsx: „Szkolenie Centrali” (reklama z nagrodą na portalu z grami) i zasłona przerwy reklamowej (adBreak.tsx)
+  '🎬 Szkolenie Centrali: wszystko ×2': '🎬 Head Office training: everything ×2',
+  'Odbierz bez szkolenia': 'Claim without training',
+  'Szkolenie to krótki film reklamowy. Po obejrzeniu do końca Centrala wypłaca wszystko z tego okna podwójnie.':
+    'The training is a short video ad. Watch it to the end and Head Office pays out everything in this window twice.',
+  'Szkolenie przerwane, więc podwojenia nie ma. Zwykła nagroda czeka.': 'Training interrupted, so nothing is doubled. Your regular reward is waiting.',
+  'Centrala nie ma teraz szkoleń. Zwykła nagroda czeka.': 'Head Office has no training sessions right now. Your regular reward is waiting.',
+  'Komunikat Centrali': 'A message from Head Office',
+  'Trwa szkolenie. Sklep czeka na Ciebie.': 'Training in progress. The shop is waiting for you.',
+  'Przerwa sponsorowana. Sklep czeka, czas stoi.': 'Sponsored break. The shop is waiting and the clock is stopped.',
   '{0} stuknięć': '{0} taps',
   // panels.tsx: zakładki i sekcje (tytuły sekcji i etykiety wierszy przez `tr`)
   'Sklep': 'Shop',

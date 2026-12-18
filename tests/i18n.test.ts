@@ -235,8 +235,11 @@ describe('wybór języka', () => {
       expect(storedLang(storage)).toBe('en');
       lang.value = 'pl';
       expect(initLang()).toBe('en');
+      expect(initLang('pl')).toBe('en');   // wybór gracza wygrywa z językiem podanym przez portal z grami
       storage.setItem(LANG_KEY, 'xx');
       expect(storedLang(storage)).toBeNull();
+      expect(initLang('en')).toBe('en');   // bez wyboru gracza decyduje portal, dopiero potem przeglądarka
+      expect(initLang('pl')).toBe('pl');
     } finally {
       g.localStorage = before;
     }
