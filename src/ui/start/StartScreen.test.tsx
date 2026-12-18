@@ -4,7 +4,7 @@ import { clearFinished } from '@/game/rankedRun';
 import type { StartChoice } from '@/game/start';
 import { zl } from '../game/format';
 import { buttonLabelled, buttonsOf, click, labels, textOf, walk, type Vnode } from '../game/vnodeTree';
-import { confirmRankedStart, ranked, start, unsent, type StartRequest } from '../state';
+import { confirmRankedStart, portal, ranked, start, unsent, type StartRequest } from '../state';
 import { RANKED_NOTE, RankedConfirm, StartHost, StartScreen } from './StartScreen';
 
 // Ekran ma haki (`useState`, `useRef`…), a poza renderem Preacta ich nie ma jak wołać. Atrapa trzyma stan w „szufladach” po kolei
@@ -107,6 +107,19 @@ describe('ekran startowy: przyciski i seed tygodnia', () => {
     expect(labels(seedRow)).toEqual(['Seed tygodnia', '🎲']);
     expect(buttonLabelled(tree, 'Start rankingowy').props.type).toBe('button');
     expect(buttonLabelled(tree, 'Otwieramy sklep!').props.type).toBe('submit');
+  });
+
+  it('bez własnego serwera (kopia gry na portalu) nie ma „Startu rankingowego” ani jego podpisu', () => {
+    portal.value = { ads: true, online: false };
+    try {
+      const { view } = setup();
+      const tree = view();
+      expect(labels(tree)).toContain('Otwieramy sklep!');
+      expect(labels(tree)).not.toContain('Start rankingowy');
+      expect(textOf(tree)).not.toContain(RANKED_NOTE);
+    } finally {
+      portal.value = { ads: false, online: true };
+    }
   });
 
   it('bez `weekSeed` w prośbie chipu nie ma (nikt nie umie zapytać serwera), reszta ekranu jest ta sama', () => {

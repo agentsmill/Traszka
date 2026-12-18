@@ -64,6 +64,8 @@ class FakeContext {
   constructor(private readonly files: Record<string, FileSpec>, private readonly failDecode: Set<string>) {}
 
   resume(): Promise<void> { this.resumeCalls++; this.state = 'running'; return this.resumeResult(); }
+  suspendCalls = 0;
+  suspend(): Promise<void> { this.suspendCalls++; this.state = 'suspended'; return Promise.resolve(); }
   createGain(): FakeGain { const g = new FakeGain(); this.gains.push(g); return g; }
   createOscillator(): FakeOscillator {
     if (this.failCreateOscillator) throw new Error('oscylator niedostępny');
@@ -167,6 +169,34 @@ async function loaded(options: Options = {}) {
 }
 
 // --- testy ----------------------------------------------------------------------------------------------------------------
+
+describe('chwilowa cisza z zewnątrz (reklama, ustawienie portalu z grami)', () => {
+  it('wyciszona gra nie zaczyna dźwięków i usypia kontekst; po zdjęciu ciszy gra dalej, a ustawienie gracza zostaje', async () => {
+    const t = setup();
+    t.sfx.play('tap');
+    await t.sfx.whenLoaded();
+    const ctx = t.ctx();
+    const before = ctx.sources.length + ctx.oscillators.length;
+    t.sfx.setMuted(true);
+    expect(ctx.suspendCalls).toBe(1);
+    t.sfx.play('tap');
+    expect(ctx.sources.length + ctx.oscillators.length).toBe(before);
+    t.sfx.setMuted(false);
+    t.sfx.play('tap');
+    expect(ctx.sources.length + ctx.oscillators.length).toBe(before + 1);
+  });
+
+  it('cisza przed pierwszym dźwiękiem nie tworzy kontekstu, a wyłączony dźwięk zostaje wyłączony po zdjęciu ciszy', () => {
+    const t = setup();
+    t.sfx.setMuted(true);
+    t.sfx.play('tap');
+    expect(t.contextCalls()).toBe(0);
+    t.sfx.setSound(false);
+    t.sfx.setMuted(false);
+    t.sfx.play('tap');
+    expect(t.contextCalls()).toBe(0);
+  });
+});
 
 describe('wczytywanie próbek', () => {
   it('przy wyłączonym dźwięku nic nie powstaje i nic się nie pobiera', async () => {

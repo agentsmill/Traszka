@@ -537,7 +537,11 @@ interface Harness {
 }
 
 /** Powłoka na atrapach; `seeds` to kolejne losowania `randomSeed`. */
-function harness(options: { meta?: Meta; benchMode?: boolean; seeds?: string[]; weekSeed?: () => Promise<string | null> } = {}): Harness {
+function harness(options: {
+  meta?: Meta; benchMode?: boolean; seeds?: string[]; weekSeed?: () => Promise<string | null>;
+  /** Portal z reklamami: wynik „szkolenia” (reklamy z nagrodą) i zapis `dayClosed` w `calls`. Bez tego powłoka jest jak na własnej stronie. */
+  rewardedAd?: () => Promise<'granted' | 'skipped' | 'unavailable'>;
+} = {}): Harness {
   const calls: Call[] = [];
   const urls: string[] = [];
   const clears: string[] = [];
@@ -552,6 +556,7 @@ function harness(options: { meta?: Meta; benchMode?: boolean; seeds?: string[]; 
     setSound: (on) => { calls.push(['setSound', on]); },
     setVibration: (on) => { calls.push(['setVibration', on]); },
     floater: (x, y, text, kind) => { calls.push(['floater', x, y, text, kind]); },
+    ...(options.rewardedAd ? { rewardedAd: options.rewardedAd, dayClosed: () => { calls.push(['dayClosed']); } } : {}),
   };
   const shell = createShell({
     meta: options.meta ?? loadMeta(), benchMode: options.benchMode ?? false, scene, effects,
@@ -1044,6 +1049,64 @@ describe('powłoka gry (createShell)', () => {
       open(h, 'traszka-1');
       expect(ui.metaView.value).toMatchObject({ points: 2, stores: 1, networkIncome: 500, network: ['dawny-1'] });
       expect(h.shell.meta).toBe(meta);
+    });
+  });
+
+  describe('claimWelcomeDoubled („Szkolenie Centrali”: reklama z nagrodą na portalu)', () => {
+    const offer = (): void => { ui.welcome.value = { hours: 3, offline: 1000, streak: 4, daily: { cash: 500, ogonki: 7 } }; };
+
+    it('po obejrzanej reklamie wszystko z okna jest podwójne, a seria dni przesuwa się raz', async () => {
+      const h = harness({ rewardedAd: async () => 'granted' });
+      const s = open(h);
+      const { cash, ogonki } = s.econ;
+      offer();
+      expect(await h.shell.game.claimWelcomeDoubled()).toBe('granted');
+      expect(s.econ.cash).toBe(cash + 2 * (1000 + 500));
+      expect(s.econ.ogonki).toBe(ogonki + 14);
+      expect(ui.welcome.value).toBeNull();
+      expect(h.shell.meta.daily).toEqual({ date: '2026-10-28', streak: 4 });
+      expect(s.run).toBeNull();   // jak zwykły odbiór: pieniądze spoza poleceń kończą dziennik biegu
+    });
+
+    it('reklama przerwana albo niedostępna niczego nie odbiera: okno zostaje, zwykły odbiór działa', async () => {
+      for (const outcome of ['skipped', 'unavailable'] as const) {
+        const h = harness({ rewardedAd: async () => outcome });
+        const s = open(h);
+        const { cash } = s.econ;
+        offer();
+        expect(await h.shell.game.claimWelcomeDoubled()).toBe(outcome);
+        expect(s.econ.cash).toBe(cash);
+        expect(ui.welcome.value).not.toBeNull();
+        expect(s.run).not.toBeNull();
+        h.shell.game.claimWelcome();
+        expect(s.econ.cash).toBe(cash + 1500);
+      }
+    });
+
+    it('bez portalu z reklamami i bez okna: niedostępna, nic się nie zmienia', async () => {
+      const plain = harness();
+      const s = open(plain);
+      const { cash } = s.econ;
+      offer();
+      expect(await plain.shell.game.claimWelcomeDoubled()).toBe('unavailable');
+      expect(s.econ.cash).toBe(cash);
+      expect(ui.welcome.value).not.toBeNull();
+
+      ui.welcome.value = null;
+      let asked = 0;
+      const h = harness({ rewardedAd: async () => { asked++; return 'granted'; } });
+      open(h);
+      expect(await h.shell.game.claimWelcomeDoubled()).toBe('unavailable');
+      expect(asked).toBe(0);   // bez okna nie ma po co pokazywać reklamy
+    });
+
+    it('okno, które zniknęło pod reklamą, nie daje nagrody', async () => {
+      const h = harness({ rewardedAd: async () => { ui.welcome.value = null; return 'granted'; } });
+      const s = open(h);
+      const { cash } = s.econ;
+      offer();
+      expect(await h.shell.game.claimWelcomeDoubled()).toBe('granted');
+      expect(s.econ.cash).toBe(cash);
     });
   });
 

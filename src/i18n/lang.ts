@@ -70,9 +70,12 @@ function applyToDocument(next: Lang): void {
   document.querySelector('meta[name="description"]')?.setAttribute('content', PAGE_DESCRIPTION[next]);
 }
 
-/** Rozruch: zapamiętany wybór, a bez niego język przeglądarki. Woła to main.ts przed pierwszym rysowaniem nakładki. */
-export function initLang(): Lang {
-  const next = storedLang() ?? detectLang(browserLanguages());
+/**
+ * Rozruch: zapamiętany wybór, a bez niego język podany przez portal z grami (`preferred`, np. z ustawień konta gracza) albo język
+ * przeglądarki. Woła to main.ts przed pierwszym rysowaniem nakładki.
+ */
+export function initLang(preferred: Lang | null = null): Lang {
+  const next = storedLang() ?? preferred ?? detectLang(browserLanguages());
   lang.value = next;
   applyToDocument(next);
   return next;

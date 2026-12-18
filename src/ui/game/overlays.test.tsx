@@ -22,7 +22,7 @@ import { firmOf, newRunLog } from '@/game/session';
 import * as overlayExports from './overlays';
 import * as stateExports from '../state';
 import {
-  econ, ephemeral, firm, isWindowOpen, networkReport, panel, pushStory, ranked, remanent, report, selection, showSettings, speed, start, story, tab, unsent, welcome,
+  adBreak, econ, ephemeral, firm, isWindowOpen, networkReport, panel, portal, pushStory, ranked, remanent, report, selection, showSettings, speed, start, story, tab, unsent, welcome,
   type Controls, type GameActions, type NetworkReportView, type RemanentView,
 } from '../state';
 import { openSecond, partnerSession } from '../../../tests/firmKit';
@@ -31,6 +31,7 @@ import { shortStoreName } from '../city/storeSwitcherModel';
 import { storeName } from '../city/firmText';
 import { App } from '../App';
 import { lang } from '@/i18n';
+import { AdBreakCurtain } from './adBreak';
 import { ClaimChip, Hud, RankingButton, TrustChip } from './Hud';
 import { int, minusZl, money, percentOf, signedZl, zl } from './format';
 import { planEventTitle, planStartText, type PlanCtx } from './planText';
@@ -38,7 +39,7 @@ import { Bar, PalletItem } from './panels';
 import { ENERGY_TITLE } from './tapBlock';
 import {
   ClickerBar, ComboChip, EPHEMERAL_BADGE, EPHEMERAL_NOTE, RANKED_NOTE, RESTART_CONFIRM, RankingSettings, ReportBody,
-  RemanentModal, ReportModal, STORY_GRACE_MS, SelectionCard, StoreActions, StoreBadge, StoryModal, WelcomeModal, abandonQuestion, refreshStoredRun, storedRun,
+  RemanentModal, ReportModal, STORY_GRACE_MS, SelectionCard, StoreActions, StoreBadge, StoryModal, WelcomeModal, abandonQuestion, welcomeAd, refreshStoredRun, storedRun,
   storedRunNow, terminationReason, windowBlocksBanner,
 } from './overlays';
 import { buttonLabelled, buttonsOf, click, labels, textOf, walk, type Vnode } from './vnodeTree';
@@ -178,7 +179,7 @@ const publishState = (s: EconomyState, info: StoreInfo): void => { econ.value = 
 function fakeGame(result: CommandResult = { ok: true }): GameActions & { dispatch: ReturnType<typeof vi.fn<(cmd: Command) => CommandResult>> } {
   return {
     dispatch: vi.fn<(cmd: Command) => CommandResult>(() => result),
-    claimWelcome: vi.fn(), setSound: vi.fn(), setVibration: vi.fn(), restart: vi.fn(), newStore: vi.fn(),
+    claimWelcome: vi.fn(), claimWelcomeDoubled: vi.fn(async () => 'unavailable' as const), setSound: vi.fn(), setVibration: vi.fn(), restart: vi.fn(), newStore: vi.fn(),
     startRanked: vi.fn(() => false), resumeRanked: vi.fn(() => false), leaveRanked: vi.fn(), abandonRanked: vi.fn(),
     openFinish: vi.fn(), rememberNick: vi.fn(),
     firm: vi.fn(() => ({ ok: false as const, reason: 'store' as const })),
@@ -1319,6 +1320,74 @@ describe('okno remanentu (RemanentModal): protokół i „OK”', () => {
   });
 });
 
+
+describe('„Witaj z powrotem” na portalu z reklamami: szkolenie albo zwykły odbiór', () => {
+  afterEach(() => { portal.value = { ads: false, online: true }; welcomeAd.value = { busy: false, note: null }; });
+  const offer = (): void => { welcome.value = { hours: 2, offline: 300, streak: 2, daily: { cash: 0, ogonki: 4 } }; };
+
+  it('bez reklam jest jeden przycisk „Odbierz!”, bez słowa o szkoleniu', () => {
+    offer();
+    const tree = WelcomeModal({ game: fakeGame() }) as Vnode;
+    expect(labels(tree)).toEqual(['Odbierz!']);
+    expect(textOf(tree)).not.toContain('Szkolenie');
+  });
+
+  it('z reklamami są dwa równe przyciski i zdanie, że szkolenie to film reklamowy', async () => {
+    portal.value = { ads: true, online: false };
+    offer();
+    const game = fakeGame();
+    game.claimWelcomeDoubled = vi.fn(async () => 'granted' as const);
+    const tree = WelcomeModal({ game }) as Vnode;
+    expect(labels(tree)).toEqual(['🎬 Szkolenie Centrali: wszystko ×2', 'Odbierz bez szkolenia']);
+    const [watch, plain] = buttonsOf(tree);
+    expect(watch!.props.class).toBe(plain!.props.class);   // odmowa wygląda tak samo jak oferta (wymóg portalu)
+    expect(textOf(tree)).toContain('krótki film reklamowy');
+
+    click(watch!);
+    expect(welcomeAd.value).toEqual({ busy: true, note: null });
+    expect(buttonsOf(WelcomeModal({ game }) as Vnode).every((b) => b.props.disabled === true)).toBe(true);   // w trakcie reklamy nic nie da się kliknąć
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(welcomeAd.value).toEqual({ busy: false, note: null });
+
+    click(buttonLabelled(tree, 'Odbierz bez szkolenia'));
+    expect(game.claimWelcome).toHaveBeenCalledTimes(1);
+  });
+
+  it('przerwane albo niedostępne szkolenie zostawia okno ze zdaniem, dlaczego podwojenia nie ma', async () => {
+    portal.value = { ads: true, online: false };
+    offer();
+    for (const [outcome, sentence] of [['skipped', 'Szkolenie przerwane'], ['unavailable', 'Centrala nie ma teraz szkoleń']] as const) {
+      const game = fakeGame();
+      game.claimWelcomeDoubled = vi.fn(async () => outcome);
+      click(buttonLabelled(WelcomeModal({ game }) as Vnode, '🎬 Szkolenie Centrali: wszystko ×2'));
+      await Promise.resolve();
+      await Promise.resolve();
+      expect(welcomeAd.value).toEqual({ busy: false, note: outcome });
+      expect(textOf(WelcomeModal({ game }))).toContain(sentence);
+    }
+    // reklamy zgasły na dobre (blokada reklam): wraca jeden przycisk, a zdanie zostaje
+    portal.value = { ads: false, online: false };
+    const tree = WelcomeModal({ game: fakeGame() }) as Vnode;
+    expect(labels(tree)).toEqual(['Odbierz!']);
+    expect(textOf(tree)).toContain('Centrala nie ma teraz szkoleń');
+  });
+});
+
+describe('zasłona przerwy reklamowej', () => {
+  afterEach(() => { adBreak.value = null; });
+
+  it('nie ma jej poza przerwą; w przerwie mówi, dlaczego sklep stoi', () => {
+    expect(AdBreakCurtain()).toBeNull();
+    adBreak.value = 'midgame';
+    expect(textOf(AdBreakCurtain())).toContain('Przerwa sponsorowana');
+    expect(isWindowOpen()).toBe(true);   // gra stoi jak pod oknem
+    adBreak.value = 'rewarded';
+    expect(textOf(AdBreakCurtain())).toContain('Trwa szkolenie');
+    adBreak.value = null;
+    expect(isWindowOpen()).toBe(false);
+  });
+});
 
 describe('„Witaj z powrotem”: wiersz gotówki tylko tam, gdzie jest gotówka', () => {
   it('seria dni to same Ogonki: bez kwoty w złotych, z serią i przyciskiem odbioru', () => {

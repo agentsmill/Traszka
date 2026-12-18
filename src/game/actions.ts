@@ -12,6 +12,7 @@ import type { FirmEvent, FirmStepOut } from '@/sim/firm/types';
 import { seasonBankrupt } from '@/sim/ranked';
 import { backgroundToastText, firmEventText, goalsToastText, refusalText, storeName } from '@/ui/city/firmText';
 import { planEventTitle } from '@/ui/game/planText';
+import type { RewardOutcome } from '@/platform/portal';
 import type { Sfx } from '@/ui/sfx';
 import * as ui from '@/ui/state';
 import { bootMeta } from './bootMeta';
@@ -295,6 +296,10 @@ export interface ShellEffects {
   setVibration(on: boolean): void;
   /** Liczba wylatująca z punktu ekranu (px). */
   floater(x: number, y: number, text: string, kind: 'money' | 'work'): void;
+  /** Dzień sklepu właśnie się zamknął: naturalna przerwa w grze (portal z reklamami pokazuje wtedy przerwę; `src/platform`). */
+  dayClosed?(): void;
+  /** Reklama z nagrodą na życzenie gracza („Szkolenie Centrali”). Bez portalu z reklamami tej funkcji nie ma. Nie rzuca. */
+  rewardedAd?(): Promise<RewardOutcome>;
 }
 
 export interface ShellDeps {
@@ -552,7 +557,7 @@ export function createShell(deps: ShellDeps): GameShell {
 
   function handleEvents(events: EconEvent[]): void {
     for (const e of events) {
-      if (e.kind === 'day') { persist(); continue; }
+      if (e.kind === 'day') { persist(); fx.dayClosed?.(); continue; }
       if (e.kind === 'month' && e.report) ui.report.value = e.report;
       if (e.kind === 'remanent' && e.remanent) {
         ui.remanent.value = { protocol: e.remanent, text: e.text };   // protokół w osobnym oknie, które trzyma grę do „OK”
@@ -1020,6 +1025,28 @@ export function createShell(deps: ShellDeps): GameShell {
     };
   }
 
+  /**
+   * Odbiór nagrody z okna powitalnego: zarobek z nieobecności i premia dzienna, `times` razy (2 po „Szkoleniu Centrali”, czyli reklamie
+   * z nagrodą). Seria dni przesuwa się raz, niezależnie od mnożnika.
+   */
+  function claimWelcome(times: 1 | 2): void {
+    const w = ui.welcome.value;
+    ui.welcome.value = null;
+    const { session } = shell;
+    if (!session || !w) return;
+    // zarobek i premia to pieniądze spoza poleceń: raz do wspólnej gotówki (przez aktywny sklep), nie do kasy każdego sklepu z osobna
+    grantToFirm(firmOf(session), (s) => {
+      grantOffline(s, w.offline * times);
+      if (w.daily && w.streak !== null) grantDaily(s, w.daily.cash * times, w.daily.ogonki * times);
+    });
+    if (w.daily && w.streak !== null) claimDaily(shell.meta, w.streak, new Date());   // seria przesuwa się dopiero po odebraniu premii
+    markOffLog(session);   // nagroda poza poleceniami: dziennika już nie prowadzimy
+    fx.play('coins');
+    fx.confetti();
+    settleOutsideCommand();
+    persist();
+  }
+
   const game: ui.GameActions = {
     dispatch: (cmd) => (shell.session ? dispatchCommand(shell.session, cmd, commandEffects) : { ok: false, text: '' }),
     firm: (cmd) => {
@@ -1030,22 +1057,14 @@ export function createShell(deps: ShellDeps): GameShell {
       if (session.econ !== before) ui.picked.value = null;   // numery kart zaczynają się w każdym sklepie od 1
       return result;
     },
-    claimWelcome: () => {
+    claimWelcome: () => claimWelcome(1),
+    claimWelcomeDoubled: async () => {
       const w = ui.welcome.value;
-      ui.welcome.value = null;
-      const { session } = shell;
-      if (!session || !w) return;
-      // zarobek i premia to pieniądze spoza poleceń: raz do wspólnej gotówki (przez aktywny sklep), nie do kasy każdego sklepu z osobna
-      grantToFirm(firmOf(session), (s) => {
-        grantOffline(s, w.offline);
-        if (w.daily && w.streak !== null) grantDaily(s, w.daily.cash, w.daily.ogonki);
-      });
-      if (w.daily && w.streak !== null) claimDaily(shell.meta, w.streak, new Date());   // seria przesuwa się dopiero po odebraniu premii
-      markOffLog(session);   // nagroda poza poleceniami: dziennika już nie prowadzimy
-      fx.play('coins');
-      fx.confetti();
-      settleOutsideCommand();
-      persist();
+      if (!w || !fx.rewardedAd) return 'unavailable';
+      const outcome = await fx.rewardedAd();
+      // okno mogło zniknąć pod reklamą (start biegu rankingowego je zdejmuje): wtedy nie ma czego podwajać
+      if (outcome === 'granted' && ui.welcome.value === w) claimWelcome(2);
+      return outcome;
     },
     setSound: (on) => { shell.meta.sound = on; fx.setSound(on); saveMeta(shell.meta); publishMeta(); },
     setVibration: (on) => { shell.meta.vibration = on; fx.setVibration(on); saveMeta(shell.meta); publishMeta(); },

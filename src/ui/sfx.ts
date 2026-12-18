@@ -21,5 +21,7 @@ const player = createSfx({
 
 export function setSound(on: boolean): void { player.setSound(on); }
 export function setVibration(on: boolean): void { player.setVibration(on); }
+/** Cisza na czas reklamy albo z ustawienia portalu: nie rusza ustawienia gracza. */
+export function setMuted(on: boolean): void { player.setMuted(on); }
 export function play(kind: Sfx): void { player.play(kind); }
 export function buzz(pattern: number | number[]): void { player.buzz(pattern); }

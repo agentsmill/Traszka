@@ -2633,3 +2633,60 @@
 .tt-howto .tt-modal-foot .tt-btn {
   flex: 1;
 }
+
+/* --- Portal z grami: przerwa reklamowa i wybór przy nagrodzie (src/platform, ui/game/adBreak.tsx) --------------------------- */
+
+/* Zasłona nad całą grą na czas reklamy: łapie stuknięcia od razu, a widać ją dopiero po chwili (odmowa portalu trwa milisekundy). */
+.tt-adbreak {
+  pointer-events: auto;
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  background: rgba(10, 20, 14, 0.72);
+  opacity: 0;
+  animation: tt-adbreak-in 160ms ease-out 180ms forwards;
+}
+
+.tt-adbreak-card {
+  max-width: 320px;
+  padding: 16px 20px;
+  border-radius: 14px;
+  background: var(--tt-cream);
+  color: var(--tt-green-dark);
+  text-align: center;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+
+.tt-adbreak-card b {
+  display: block;
+  font-size: 16px;
+}
+
+.tt-adbreak-card p {
+  margin: 6px 0 0;
+  font-size: 14px;
+}
+
+@keyframes tt-adbreak-in {
+  to { opacity: 1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tt-adbreak {
+    animation-duration: 1ms;
+  }
+}
+
+/* Dwa równe przyciski: obejrzeć film albo odebrać bez niego (odmowa ma wyglądać tak samo jak oferta). */
+.tt-reward-choice {
+  display: grid;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.tt-reward-choice .tt-btn {
+  width: 100%;
+}

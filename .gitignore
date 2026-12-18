@@ -1,5 +1,10 @@
 node_modules
 dist
+# Buildy pod portale z grami (`npm run build:crazygames` → dist-crazygames/)
+dist-*/
+# Paczka na portal: zip z buildem i filmy robi się na nowo (`scripts/portal-assets.mjs`), w repo zostają teksty i okładki
+*-crazygames.zip
+docs/portal/**/*.mp4
 assets-src
 .superpowers
 .DS_Store
